@@ -1,0 +1,9 @@
+flags:
+  new_checkout:
+    enabled: true
+    rollout:
+      percentage: 30
+    rules:
+      - attribute: country
+        operator: in
+        values: ["VN", "SG"]
