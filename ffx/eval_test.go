@@ -4,7 +4,7 @@ import "testing"
 
 func TestIsEnabled_MissingFlagFalse(t *testing.T) {
 	s := &store{flags: map[string]*compiledFlag{}}
-	if got := isEnabled(s, false, nopLogger{}, "nope", Attributes{"user_id": "u"}); got {
+	if got := isEnabled(s, false, nopLogger{}, "nope", Attributes{"user_id": "u"}); got.enabled {
 		t.Fatalf("expected false for missing flag, got true")
 	}
 }
@@ -13,7 +13,7 @@ func TestIsEnabled_DisabledFlagFalse(t *testing.T) {
 	s := &store{flags: map[string]*compiledFlag{
 		"f": {enabled: false},
 	}}
-	if got := isEnabled(s, false, nopLogger{}, "f", Attributes{"user_id": "u"}); got {
+	if got := isEnabled(s, false, nopLogger{}, "f", Attributes{"user_id": "u"}); got.enabled {
 		t.Fatalf("expected false for disabled flag, got true")
 	}
 }
@@ -29,13 +29,13 @@ func TestIsEnabled_RulesAreOR(t *testing.T) {
 		},
 	}}
 
-	if got := isEnabled(s, false, nopLogger{}, "f", Attributes{"country": "VN"}); !got {
+	if got := isEnabled(s, false, nopLogger{}, "f", Attributes{"country": "VN"}); !got.enabled {
 		t.Fatalf("expected true when any rule matches (country)")
 	}
-	if got := isEnabled(s, false, nopLogger{}, "f", Attributes{"environment": "prod"}); !got {
+	if got := isEnabled(s, false, nopLogger{}, "f", Attributes{"environment": "prod"}); !got.enabled {
 		t.Fatalf("expected true when any rule matches (environment)")
 	}
-	if got := isEnabled(s, false, nopLogger{}, "f", Attributes{"country": "SG", "environment": "staging"}); got {
+	if got := isEnabled(s, false, nopLogger{}, "f", Attributes{"country": "SG", "environment": "staging"}); got.enabled {
 		t.Fatalf("expected false when no rules match")
 	}
 }
@@ -49,7 +49,7 @@ func TestIsEnabled_RuleMissingAttrFailsGracefully(t *testing.T) {
 			},
 		},
 	}}
-	if got := isEnabled(s, false, nopLogger{}, "f", Attributes{}); got {
+	if got := isEnabled(s, false, nopLogger{}, "f", Attributes{}); got.enabled {
 		t.Fatalf("expected false when attribute missing")
 	}
 }
@@ -58,7 +58,7 @@ func TestRolloutPct0_IsFullyEnabled(t *testing.T) {
 	s := &store{flags: map[string]*compiledFlag{
 		"f": {enabled: true, rolloutPc: 0},
 	}}
-	if got := isEnabled(s, false, nopLogger{}, "f", Attributes{}); !got {
+	if got := isEnabled(s, false, nopLogger{}, "f", Attributes{}); !got.enabled {
 		t.Fatalf("expected true for rollout percentage 0")
 	}
 }
@@ -67,7 +67,7 @@ func TestRolloutPct100_IsFullyEnabled(t *testing.T) {
 	s := &store{flags: map[string]*compiledFlag{
 		"f": {enabled: true, rolloutPc: 100},
 	}}
-	if got := isEnabled(s, false, nopLogger{}, "f", Attributes{}); !got {
+	if got := isEnabled(s, false, nopLogger{}, "f", Attributes{}); !got.enabled {
 		t.Fatalf("expected true for rollout percentage 100")
 	}
 }
@@ -76,7 +76,7 @@ func TestRolloutRequiresUserIDWhenPartial(t *testing.T) {
 	s := &store{flags: map[string]*compiledFlag{
 		"f": {enabled: true, rolloutPc: 1},
 	}}
-	if got := isEnabled(s, false, nopLogger{}, "f", Attributes{}); got {
+	if got := isEnabled(s, false, nopLogger{}, "f", Attributes{}); got.enabled {
 		t.Fatalf("expected false when user_id missing for partial rollout")
 	}
 }
@@ -97,10 +97,10 @@ func TestRolloutDecision_KnownUsers(t *testing.T) {
 		"roll": {enabled: true, rolloutPc: 1},
 	}}
 
-	if got := isEnabled(s, false, nopLogger{}, "roll", Attributes{"user_id": "u325"}); !got {
+	if got := isEnabled(s, false, nopLogger{}, "roll", Attributes{"user_id": "u325"}); !got.enabled {
 		t.Fatalf("expected true for user_id u325 at 1%% rollout")
 	}
-	if got := isEnabled(s, false, nopLogger{}, "roll", Attributes{"user_id": "u616"}); got {
+	if got := isEnabled(s, false, nopLogger{}, "roll", Attributes{"user_id": "u616"}); got.enabled {
 		t.Fatalf("expected false for user_id u616 at 1%% rollout")
 	}
 }

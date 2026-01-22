@@ -1,0 +1,33 @@
+flags:
+  # Simple enabled flag (no rules or rollout)
+  new_ui:
+    enabled: true
+
+  # Flag with rule-based targeting
+  premium_features:
+    enabled: true
+    rules:
+      - attribute: country
+        operator: in
+        values: ["US", "UK", "AU"]
+
+  # Flag with percentage rollout
+  beta_search:
+    enabled: true
+    rollout:
+      percentage: 50
+
+  # Disabled flag
+  deprecated_feature:
+    enabled: false
+
+  # Flag with multiple rules (OR semantics)
+  experimental_api:
+    enabled: true
+    rules:
+      - attribute: environment
+        operator: equals
+        values: ["staging"]
+      - attribute: user_id
+        operator: in
+        values: ["admin_1", "admin_2", "tester_1"]

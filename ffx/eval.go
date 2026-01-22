@@ -5,22 +5,28 @@ const (
 	fnvPrime64  uint64 = 1099511628211
 )
 
-func isEnabled(s *store, enableTrace bool, log Logger, flagName string, attrs Attributes) bool {
+// evalResult is the internal result of flag evaluation with reason.
+type evalResult struct {
+	enabled bool
+	reason  EvaluationReason
+}
+
+func isEnabled(s *store, enableTrace bool, log Logger, flagName string, attrs Attributes) evalResult {
 	if s == nil {
-		return false
+		return evalResult{enabled: false, reason: ReasonMissingFlag}
 	}
 	f := s.flags[flagName]
 	if f == nil {
 		if enableTrace {
 			log.Debug("ffx: flag missing", "flag", flagName)
 		}
-		return false
+		return evalResult{enabled: false, reason: ReasonMissingFlag}
 	}
 	if !f.enabled {
 		if enableTrace {
 			log.Debug("ffx: flag disabled", "flag", flagName)
 		}
-		return false
+		return evalResult{enabled: false, reason: ReasonDisabled}
 	}
 
 	if len(f.rules) > 0 {
@@ -35,7 +41,7 @@ func isEnabled(s *store, enableTrace bool, log Logger, flagName string, attrs At
 			if enableTrace {
 				log.Debug("ffx: rules did not match", "flag", flagName)
 			}
-			return false
+			return evalResult{enabled: false, reason: ReasonRuleMismatch}
 		}
 	}
 
@@ -44,13 +50,13 @@ func isEnabled(s *store, enableTrace bool, log Logger, flagName string, attrs At
 		if enableTrace {
 			log.Debug("ffx: enabled (no rollout)", "flag", flagName)
 		}
-		return true
+		return evalResult{enabled: true, reason: ReasonEnabled}
 	}
 	if pc >= 100 {
 		if enableTrace {
 			log.Debug("ffx: enabled (100% rollout)", "flag", flagName)
 		}
-		return true
+		return evalResult{enabled: true, reason: ReasonEnabled}
 	}
 
 	userID := attrs["user_id"]
@@ -58,7 +64,7 @@ func isEnabled(s *store, enableTrace bool, log Logger, flagName string, attrs At
 		if enableTrace {
 			log.Debug("ffx: rollout requires user_id", "flag", flagName)
 		}
-		return false
+		return evalResult{enabled: false, reason: ReasonRolloutMiss}
 	}
 
 	bucket := rolloutBucket(flagName, userID) // [0, 9999]
@@ -77,7 +83,10 @@ func isEnabled(s *store, enableTrace bool, log Logger, flagName string, attrs At
 		)
 	}
 
-	return enabled
+	if enabled {
+		return evalResult{enabled: true, reason: ReasonRolloutHit}
+	}
+	return evalResult{enabled: false, reason: ReasonRolloutMiss}
 }
 
 func ruleMatches(r *compiledRule, attrs Attributes) bool {

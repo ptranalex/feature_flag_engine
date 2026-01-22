@@ -16,6 +16,10 @@ type Engine struct {
 
 	enableTrace bool
 
+	// Observers for instrumentation (nil-safe).
+	evalObserver      EvaluationObserver
+	lifecycleObserver LifecycleObserver
+
 	reloadMu sync.Mutex
 	st       atomic.Pointer[store]
 
@@ -32,11 +36,19 @@ func NewEngine(cfg Config) (*Engine, error) {
 	}
 
 	e := &Engine{
-		cfg:         cfg,
-		log:         log,
-		enableTrace: cfg.EnableTrace,
+		cfg:               cfg,
+		log:               log,
+		enableTrace:       cfg.EnableTrace,
+		evalObserver:      cfg.EvaluationObserver,
+		lifecycleObserver: cfg.LifecycleObserver,
 	}
 	e.st.Store(st)
+
+	// Notify lifecycle observer of initial snapshot.
+	if e.lifecycleObserver != nil {
+		info := computeSnapshotInfo(st)
+		e.lifecycleObserver.OnReloadSuccess(0, info)
+	}
 
 	if cfg.Watch {
 		w, err := newWatcher(cfg.Path, cfg.Debounce, log, e.Reload)
@@ -52,7 +64,27 @@ func NewEngine(cfg Config) (*Engine, error) {
 func (e *Engine) IsEnabled(ctx context.Context, flag string, attrs Attributes) bool {
 	_ = ctx // reserved for future (e.g., per-request overrides / tracing).
 	s := e.st.Load()
-	return isEnabled(s, e.enableTrace, e.log, flag, attrs)
+
+	var start time.Time
+	if e.evalObserver != nil {
+		start = time.Now()
+	}
+
+	result := isEnabled(s, e.enableTrace, e.log, flag, attrs)
+
+	// Notify evaluation observer if configured.
+	if e.evalObserver != nil {
+		observerResult := EvaluationResult{
+			Flag:     flag,
+			Enabled:  result.enabled,
+			Reason:   result.reason,
+			UserID:   attrs["user_id"],
+			Duration: time.Since(start),
+		}
+		e.evalObserver.OnEvaluation(ctx, observerResult)
+	}
+
+	return result.enabled
 }
 
 // Reload re-reads and validates the config file and atomically swaps the active snapshot.
@@ -61,14 +93,32 @@ func (e *Engine) Reload() error {
 	e.reloadMu.Lock()
 	defer e.reloadMu.Unlock()
 
+	// Notify observer that reload is starting.
+	if e.lifecycleObserver != nil {
+		e.lifecycleObserver.OnReloadStart()
+	}
+
+	start := time.Now()
 	st, err := loadStoreFromFile(e.cfg.Path)
+	duration := time.Since(start)
+
 	if err != nil {
 		e.log.Error("ffx: reload failed; keeping old snapshot", "error", err)
+		if e.lifecycleObserver != nil {
+			e.lifecycleObserver.OnReloadFailure(duration, err)
+		}
 		return err
 	}
 
 	e.st.Store(st)
 	e.log.Info("ffx: reloaded config", "path", e.cfg.Path)
+
+	// Notify observer of successful reload with snapshot info.
+	if e.lifecycleObserver != nil {
+		info := computeSnapshotInfo(st)
+		e.lifecycleObserver.OnReloadSuccess(duration, info)
+	}
+
 	return nil
 }
 
@@ -96,6 +146,27 @@ func normalizeConfig(cfg Config) Config {
 	}
 	cfg.Logger = defaultLogger(cfg.Logger)
 	return cfg
+}
+
+// computeSnapshotInfo calculates metadata about a loaded store.
+func computeSnapshotInfo(st *store) SnapshotInfo {
+	if st == nil {
+		return SnapshotInfo{LoadedAt: time.Now()}
+	}
+
+	info := SnapshotInfo{
+		FlagCount: len(st.flags),
+		LoadedAt:  time.Now(),
+	}
+
+	for _, flag := range st.flags {
+		info.RuleCount += len(flag.rules)
+		if flag.rolloutPc > 0 && flag.rolloutPc < 100 {
+			info.RolloutCount++
+		}
+	}
+
+	return info
 }
 
 

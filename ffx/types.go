@@ -35,6 +35,14 @@ type Config struct {
 	// EnableTrace enables debug tracing for IsEnabled decisions.
 	// When false, IsEnabled should avoid trace allocations.
 	EnableTrace bool
+
+	// EvaluationObserver receives evaluation events (hot path).
+	// Optional: nil-safe, zero overhead when not configured.
+	EvaluationObserver EvaluationObserver
+
+	// LifecycleObserver receives lifecycle events (reload start/success/failure).
+	// Optional: nil-safe, zero overhead when not configured.
+	LifecycleObserver LifecycleObserver
 }
 
 type fileConfig struct {
